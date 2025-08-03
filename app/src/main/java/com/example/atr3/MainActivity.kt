@@ -93,6 +93,10 @@ import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Logout
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.graphics.Brush
 import android.content.SharedPreferences
 import androidx.compose.foundation.rememberScrollState
@@ -142,6 +146,25 @@ class MainActivity : ComponentActivity() {
                         }
                         composable("previousComplaints") {
                             PreviousComplaintsScreen()
+                        }
+                        composable("adminLogin") {
+                            AdminLoginScreen(navController = navController)
+                        }
+                        composable("adminDashboard") {
+                            AdminDashboardScreen(navController = navController)
+                        }
+                        composable("viewAllComplaints") {
+                            ViewAllComplaintsScreen(navController = navController)
+                        }
+                        composable("markComplaintSolved/{complaintId}") { backStackEntry ->
+                            val complaintId = backStackEntry.arguments?.getString("complaintId") ?: ""
+                            MarkComplaintSolvedScreen(complaintId = complaintId, navController = navController)
+                        }
+                        composable("checkStatus") {
+                            CheckStatusScreen(navController = navController)
+                        }
+                        composable("principalDashboard") {
+                            PrincipalDashboardScreen(navController = navController)
                         }
                     }
                 }
@@ -205,7 +228,7 @@ fun HomeScreen(modifier: Modifier = Modifier, navController: NavHostController) 
                 columns = GridCells.Fixed(2),
                 modifier = Modifier
                     .padding(horizontal = 16.dp)
-                    .height(480.dp),
+                    .height(400.dp),
                 verticalArrangement = Arrangement.spacedBy(24.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp)
             ) {
@@ -247,13 +270,38 @@ fun HomeScreen(modifier: Modifier = Modifier, navController: NavHostController) 
                 }
             }
             Spacer(modifier = Modifier.height(32.dp))
+            Row(
+                modifier = Modifier.padding(horizontal = 32.dp),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Button(
+                    onClick = { navController.navigate("previousComplaints") },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Previous Complaints")
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Button(
+                    onClick = { navController.navigate("adminLogin") },
+                    modifier = Modifier.weight(1f),
+                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                        containerColor = Color.Red.copy(alpha = 0.8f)
+                    )
+                ) {
+                    Text("Admin Login", color = Color.White)
+                }
+            }
+            Spacer(modifier = Modifier.height(16.dp))
             Button(
-                onClick = { navController.navigate("previousComplaints") },
+                onClick = { navController.navigate("principalDashboard") },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 32.dp)
+                    .padding(horizontal = 32.dp),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF1976D2).copy(alpha = 0.8f)
+                )
             ) {
-                Text("Previous Complaints")
+                Text("🧑‍💼 Principal Dashboard", color = Color.White)
             }
         }
     }
@@ -265,6 +313,7 @@ fun InfoFormScreen(section: String, navController: NavHostController? = null) {
     val name = remember { mutableStateOf("") }
     val location = remember { mutableStateOf("") }
     val details = remember { mutableStateOf("") }
+    val email = remember { mutableStateOf("") }
     val imageUri = remember { mutableStateOf<Uri?>(null) }
     val cameraImageUri = remember { mutableStateOf<Uri?>(null) }
     val activity = LocalContext.current as ComponentActivity
@@ -399,6 +448,14 @@ fun InfoFormScreen(section: String, navController: NavHostController? = null) {
                 textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.Black)
             )
             Spacer(modifier = Modifier.height(16.dp))
+            OutlinedTextField(
+                value = email.value,
+                onValueChange = { email.value = it },
+                label = { Text("Email (Required)", color = Color.Black) },
+                modifier = Modifier.fillMaxWidth(),
+                textStyle = MaterialTheme.typography.bodyLarge.copy(color = Color.Black)
+            )
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 text = "Attach Image",
                 style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium, color = Color.Black),
@@ -440,8 +497,16 @@ fun InfoFormScreen(section: String, navController: NavHostController? = null) {
                 val nameValue = name.value
                 val locationValue = location.value
                 val detailsValue = details.value
+                val emailValue = email.value
                 val imageValue = imageUri.value
-                saveComplaintLocally(context, section, nameValue, locationValue, detailsValue)
+                
+                // Validate email
+                if (emailValue.isEmpty() || !android.util.Patterns.EMAIL_ADDRESS.matcher(emailValue).matches()) {
+                    Toast.makeText(context, "Please enter a valid email address.", Toast.LENGTH_LONG).show()
+                    return@Button
+                }
+                
+                saveComplaintLocally(context, section, nameValue, locationValue, detailsValue, emailValue)
                 // Check if image file is valid (if using camera or gallery)
                 if (imageValue != null) {
                     val inputStream = try { context.contentResolver.openInputStream(imageValue) } catch (e: Exception) { null }
@@ -453,7 +518,7 @@ fun InfoFormScreen(section: String, navController: NavHostController? = null) {
                     }
                 }
                 sendFormDataWithImage(
-                    nameValue, locationValue, detailsValue, imageValue, context
+                    nameValue, locationValue, detailsValue, emailValue, imageValue, context
                 )
                 navController?.navigate("success")
             }) {
@@ -467,6 +532,7 @@ fun sendFormDataWithImage(
     name: String,
     location: String,
     details: String,
+    email: String,
     imageUri: Uri?,
     context: Context
 ) {
@@ -476,6 +542,7 @@ fun sendFormDataWithImage(
         .addFormDataPart("name", name)
         .addFormDataPart("location", location)
         .addFormDataPart("details", details)
+        .addFormDataPart("email", email)
 
     imageUri?.let { uri ->
         val inputStream = contentResolver.openInputStream(uri)
@@ -636,8 +703,22 @@ fun PreviousComplaintsScreen() {
                         elevation = CardDefaults.cardElevation(4.dp)
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
-                            Text(text = "Section: ${obj.optString("section")}", fontWeight = FontWeight.Bold, color = Color.Black)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(text = "Section: ${obj.optString("section")}", fontWeight = FontWeight.Bold, color = Color.Black)
+                                val status = obj.optString("status", "pending")
+                                val statusColor = if (status == "solved") Color.Green else Color.Red
+                                Text(
+                                    text = status.uppercase(),
+                                    color = statusColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                             Text(text = "Name: ${obj.optString("name")}", color = Color.Black)
+                            Text(text = "Email: ${obj.optString("email")}", color = Color.Black)
                             Text(text = "Location: ${obj.optString("location")}", color = Color.Black)
                             Text(text = "Details: ${obj.optString("details")}", color = Color.Black)
                         }
@@ -657,7 +738,7 @@ fun HomeScreenPreview() {
     }
 }
 
-fun saveComplaintLocally(context: Context, section: String, name: String, location: String, details: String) {
+fun saveComplaintLocally(context: Context, section: String, name: String, location: String, details: String, email: String) {
     val prefs = context.getSharedPreferences("complaints", Context.MODE_PRIVATE)
     val complaintsJson = prefs.getString("complaints_list", "[]")
     val complaintsArray = JSONArray(complaintsJson)
@@ -666,8 +747,557 @@ fun saveComplaintLocally(context: Context, section: String, name: String, locati
         put("name", name)
         put("location", location)
         put("details", details)
+        put("email", email)
         put("timestamp", System.currentTimeMillis())
+        put("status", "pending")
     }
     complaintsArray.put(complaintObj)
     prefs.edit().putString("complaints_list", complaintsArray.toString()).apply()
+}
+
+// Admin Login Screen
+@Composable
+fun AdminLoginScreen(navController: NavHostController) {
+    val username = remember { mutableStateOf("") }
+    val password = remember { mutableStateOf("") }
+    val context = LocalContext.current
+    
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF1976D2), // Blue
+                        Color(0xFF42A5F5)
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(32.dp),
+            elevation = CardDefaults.cardElevation(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = "🔐 Admin Login",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black
+                    )
+                )
+                Spacer(modifier = Modifier.height(32.dp))
+                OutlinedTextField(
+                    value = username.value,
+                    onValueChange = { username.value = it },
+                    label = { Text("Username") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                OutlinedTextField(
+                    value = password.value,
+                    onValueChange = { password.value = it },
+                    label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+                Button(
+                    onClick = {
+                        // Hardcoded admin credentials for now
+                        if (username.value == "admin" && password.value == "admin123") {
+                            navController.navigate("adminDashboard")
+                        } else {
+                            Toast.makeText(context, "Invalid credentials!", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Login")
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+                TextButton(
+                    onClick = { navController.navigateUp() }
+                ) {
+                    Text("Back to Home")
+                }
+            }
+        }
+    }
+}
+
+// Admin Dashboard Screen
+@Composable
+fun AdminDashboardScreen(navController: NavHostController) {
+    val dashboardItems = listOf(
+        Pair("View All Complaints", Icons.Filled.List),
+        Pair("Mark as Solved", Icons.Filled.CheckCircle),
+        Pair("Check Status", Icons.Filled.Info),
+        Pair("Logout", Icons.Filled.Logout)
+    )
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF5F5F5))
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "🛠️ Admin Dashboard",
+            style = MaterialTheme.typography.headlineMedium.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color.Black
+            ),
+            modifier = Modifier.padding(bottom = 24.dp)
+        )
+        
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(2),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+            horizontalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            items(dashboardItems) { (title, icon) ->
+                Card(
+                    modifier = Modifier
+                        .height(120.dp)
+                        .clickable {
+                            when (title) {
+                                "View All Complaints" -> navController.navigate("viewAllComplaints")
+                                "Mark as Solved" -> navController.navigate("viewAllComplaints")
+                                "Check Status" -> navController.navigate("checkStatus")
+                                "Logout" -> navController.navigateUp()
+                            }
+                        },
+                    elevation = CardDefaults.cardElevation(4.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = title,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(32.dp)
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.bodyMedium.copy(
+                                fontWeight = FontWeight.Medium
+                            ),
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+// View All Complaints Screen
+@Composable
+fun ViewAllComplaintsScreen(navController: NavHostController) {
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("complaints", Context.MODE_PRIVATE)
+    var complaintsJson by remember { mutableStateOf(prefs.getString("complaints_list", "[]")) }
+    val complaintsArray = try { JSONArray(complaintsJson) } catch (e: Exception) { JSONArray() }
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(16.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "📋 All Complaints",
+                style = MaterialTheme.typography.headlineSmall.copy(
+                    fontWeight = FontWeight.Bold,
+                    color = Color.Black
+                )
+            )
+            Button(onClick = { navController.navigateUp() }) {
+                Text("Back")
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        if (complaintsArray.length() == 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No complaints found.",
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        color = Color.Gray
+                    ),
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn {
+                items(complaintsArray.length()) { index ->
+                    val obj = complaintsArray.getJSONObject(index)
+                    val status = obj.optString("status", "pending")
+                    val statusColor = if (status == "solved") Color.Green else Color.Red
+                    
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp)
+                            .clickable {
+                                if (status == "pending") {
+                                    navController.navigate("markComplaintSolved/${index}")
+                                }
+                            },
+                        elevation = CardDefaults.cardElevation(4.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Section: ${obj.optString("section")}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.Black
+                                )
+                                Text(
+                                    text = status.uppercase(),
+                                    color = statusColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(text = "Name: ${obj.optString("name")}", color = Color.Black)
+                            Text(text = "Email: ${obj.optString("email")}", color = Color.Black)
+                            Text(text = "Location: ${obj.optString("location")}", color = Color.Black)
+                            Text(text = "Details: ${obj.optString("details")}", color = Color.Black)
+                            
+                            if (status == "pending") {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Button(
+                                    onClick = { navController.navigate("markComplaintSolved/${index}") },
+                                    colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                        containerColor = Color.Green
+                                    )
+                                ) {
+                                    Text("Mark as Solved", color = Color.White)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Mark Complaint Solved Screen
+@Composable
+fun MarkComplaintSolvedScreen(complaintId: String, navController: NavHostController) {
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("complaints", Context.MODE_PRIVATE)
+    var complaintsJson by remember { mutableStateOf(prefs.getString("complaints_list", "[]")) }
+    val complaintsArray = try { JSONArray(complaintsJson) } catch (e: Exception) { JSONArray() }
+    
+    val index = complaintId.toIntOrNull() ?: 0
+    val complaint = if (index < complaintsArray.length()) complaintsArray.getJSONObject(index) else null
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "✅ Mark as Solved",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color.Black
+            )
+        )
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        if (complaint != null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                elevation = CardDefaults.cardElevation(4.dp)
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text(text = "Section: ${complaint.optString("section")}", fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(text = "Name: ${complaint.optString("name")}", color = Color.Black)
+                    Text(text = "Email: ${complaint.optString("email")}", color = Color.Black)
+                    Text(text = "Location: ${complaint.optString("location")}", color = Color.Black)
+                    Text(text = "Details: ${complaint.optString("details")}", color = Color.Black)
+                }
+            }
+            
+            Spacer(modifier = Modifier.height(24.dp))
+            
+            Button(
+                onClick = {
+                    // Mark as solved
+                    complaint.put("status", "solved")
+                    complaintsArray.put(index, complaint)
+                    prefs.edit().putString("complaints_list", complaintsArray.toString()).apply()
+                    
+                    // Send email confirmation
+                    val email = complaint.optString("email")
+                    val name = complaint.optString("name")
+                    val section = complaint.optString("section")
+                    val details = complaint.optString("details")
+                    
+                    sendSolvedEmail(email, name, section, details, context)
+                    
+                    Toast.makeText(context, "Complaint marked as solved!", Toast.LENGTH_SHORT).show()
+                    navController.navigate("viewAllComplaints") {
+                        popUpTo("viewAllComplaints") { inclusive = true }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                    containerColor = Color.Green
+                )
+            ) {
+                Text("Confirm as Solved", color = Color.White)
+            }
+            
+            Spacer(modifier = Modifier.height(16.dp))
+            
+            Button(
+                onClick = { navController.navigateUp() },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("Cancel")
+            }
+        } else {
+            Text("Complaint not found", color = Color.Red)
+            Spacer(modifier = Modifier.height(16.dp))
+            Button(onClick = { navController.navigateUp() }) {
+                Text("Back")
+            }
+        }
+    }
+}
+
+// Check Status Screen
+@Composable
+fun CheckStatusScreen(navController: NavHostController) {
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("complaints", Context.MODE_PRIVATE)
+    var complaintsJson by remember { mutableStateOf(prefs.getString("complaints_list", "[]")) }
+    val complaintsArray = try { JSONArray(complaintsJson) } catch (e: Exception) { JSONArray() }
+    
+    val pendingCount = (0 until complaintsArray.length()).count { 
+        complaintsArray.getJSONObject(it).optString("status", "pending") == "pending" 
+    }
+    val solvedCount = (0 until complaintsArray.length()).count { 
+        complaintsArray.getJSONObject(it).optString("status", "pending") == "solved" 
+    }
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "📊 Status Overview",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color.Black
+            )
+        )
+        
+        Spacer(modifier = Modifier.height(24.dp))
+        
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly
+        ) {
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = Color.Red.copy(alpha = 0.1f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = pendingCount.toString(),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Red
+                        )
+                    )
+                    Text(
+                        text = "Pending",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color.Red
+                        )
+                    )
+                }
+            }
+            
+            Spacer(modifier = Modifier.width(16.dp))
+            
+            Card(
+                modifier = Modifier.weight(1f),
+                colors = CardDefaults.cardColors(containerColor = Color.Green.copy(alpha = 0.1f))
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(
+                        text = solvedCount.toString(),
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            fontWeight = FontWeight.Bold,
+                            color = Color.Green
+                        )
+                    )
+                    Text(
+                        text = "Solved",
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            color = Color.Green
+                        )
+                    )
+                }
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(24.dp))
+        
+        Button(
+            onClick = { navController.navigateUp() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Back to Dashboard")
+        }
+    }
+}
+
+// Principal Dashboard Screen
+@Composable
+fun PrincipalDashboardScreen(navController: NavHostController) {
+    val context = LocalContext.current
+    val prefs = context.getSharedPreferences("complaints", Context.MODE_PRIVATE)
+    var complaintsJson by remember { mutableStateOf(prefs.getString("complaints_list", "[]")) }
+    val complaintsArray = try { JSONArray(complaintsJson) } catch (e: Exception) { JSONArray() }
+    
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .padding(16.dp)
+    ) {
+        Text(
+            text = "🧑‍💼 Principal Dashboard",
+            style = MaterialTheme.typography.headlineSmall.copy(
+                fontWeight = FontWeight.Bold,
+                color = Color.Black
+            )
+        )
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        if (complaintsArray.length() == 0) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "No complaints found.",
+                    style = MaterialTheme.typography.bodyLarge.copy(
+                        color = Color.Gray
+                    ),
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn {
+                items(complaintsArray.length()) { index ->
+                    val obj = complaintsArray.getJSONObject(index)
+                    val status = obj.optString("status", "pending")
+                    val statusColor = if (status == "solved") Color.Green else Color.Red
+                    
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        elevation = CardDefaults.cardElevation(4.dp)
+                    ) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Section: ${obj.optString("section")}",
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.Black
+                                )
+                                Text(
+                                    text = status.uppercase(),
+                                    color = statusColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Text(text = "Name: ${obj.optString("name")}", color = Color.Black)
+                            Text(text = "Email: ${obj.optString("email")}", color = Color.Black)
+                            Text(text = "Location: ${obj.optString("location")}", color = Color.Black)
+                            Text(text = "Details: ${obj.optString("details")}", color = Color.Black)
+                        }
+                    }
+                }
+            }
+        }
+        
+        Spacer(modifier = Modifier.height(16.dp))
+        
+        Button(
+            onClick = { navController.navigateUp() },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Back")
+        }
+    }
+}
+
+// Helper function to send solved email
+fun sendSolvedEmail(email: String, name: String, section: String, details: String, context: Context) {
+    val client = OkHttpClient()
+    val json = JSONObject().apply {
+        put("email", email)
+        put("name", name)
+        put("section", section)
+        put("details", details)
+    }
+    
+    val requestBody = json.toString().toRequestBody("application/json".toMediaTypeOrNull())
+    val request = Request.Builder()
+        .url("https://e3bf35033b49.ngrok-free.app/sendSolvedEmail")
+        .post(requestBody)
+        .build()
+    
+    client.newCall(request).enqueue(object : okhttp3.Callback {
+        override fun onFailure(call: okhttp3.Call, e: IOException) {
+            // Handle error
+        }
+        override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+            // Handle response
+        }
+    })
 }
